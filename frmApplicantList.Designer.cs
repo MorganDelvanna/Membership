@@ -55,7 +55,7 @@
             this.dgApplicants.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             this.dgApplicants.Location = new System.Drawing.Point(12, 35);
             this.dgApplicants.Name = "dgApplicants";
-            this.dgApplicants.ReadOnly = true;
+            this.dgApplicants.ReadOnly = false;
             this.dgApplicants.RowHeadersVisible = false;
             this.dgApplicants.Size = new System.Drawing.Size(776, 399);
             this.dgApplicants.TabIndex = 0;

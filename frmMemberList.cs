@@ -185,6 +185,21 @@ namespace PFGA_Membership
 
         private void dgMemberList_CellClick(object sender, DataGridViewCellEventArgs e)
         {
+            if (e.RowIndex >= 0 && e.ColumnIndex >= 0 &&
+                dgMemberList.Columns[e.ColumnIndex].Name == "cboSection")
+            {
+                dgMemberList.CurrentCell = dgMemberList.Rows[e.RowIndex].Cells[e.ColumnIndex];
+                dgMemberList.BeginEdit(true);
+
+                ComboBox comboBox = dgMemberList.EditingControl as ComboBox;
+                if (comboBox != null)
+                {
+                    comboBox.DroppedDown = true;
+                }
+
+                return;
+            }
+
             if (e.ColumnIndex == dgMemberList.Columns["btnWalk"].Index)
             {
                 UpdateWalk(e);
@@ -196,6 +211,10 @@ namespace PFGA_Membership
             else if (e.ColumnIndex == dgMemberList.Columns["btnDelete"].Index)
             {
                 DeleteMember(e);
+            }
+            else if (e.ColumnIndex == dgMemberList.Columns["btnPend"].Index)
+            {
+                PendMember(e);
             }
         }
 
@@ -221,6 +240,47 @@ namespace PFGA_Membership
 
             reFormatGrid();
 
+        }
+
+        private void PendMember(DataGridViewCellEventArgs e)
+        {
+            try
+            {
+                int ID = Int32.Parse(dgMemberList.Rows[e.RowIndex].Cells[dgMemberList.Columns["colID"].Index].Value.ToString());
+                MembershipTableAdapters.MembersTableAdapter da = new PFGA_Membership.MembershipTableAdapters.MembersTableAdapter();
+                Membership.MembersDataTable dt = new Membership.MembersDataTable();
+
+                MembershipTableAdapters.MembershipTypeTableAdapter daType = new PFGA_Membership.MembershipTableAdapters.MembershipTypeTableAdapter();
+                Membership.MembershipTypeDataTable dtType = new Membership.MembershipTypeDataTable();
+                daType.Fill(dtType);
+
+                // Half year membership is only available from April 1 to July 31, so if the current month is between Apr and July, we can change the member type to half year. Otherwise, we will not change the member type.
+                Membership.MembershipTypeRow selectedType = dtType.AsEnumerable()
+                    .FirstOrDefault(row => String.Equals(row.Membership_Type,
+                        DateTime.Today.Month >= 4 && DateTime.Today.Month < 8 ? "Half-Year" : "Full",
+                        StringComparison.OrdinalIgnoreCase));
+
+                if (selectedType == null)
+                {
+                    throw new InvalidOperationException("The required membership type was not found.");
+                }
+
+                int membershipTypeId = selectedType.MembershipTypeID;
+
+                da.Fill(dt);
+                dt.Rows.Find(ID)["MemberTypeID"] = membershipTypeId;
+                da.Update(dt);
+
+                string newType = DateTime.Today.Month >= 4 && DateTime.Today.Month < 8 ? "Half-Year" : "Full";
+                dgMemberList.Rows[e.RowIndex].Cells[dgMemberList.Columns["colMemberType"].Index].Value = newType;
+
+            }
+            catch (Exception ex)
+            {
+                ErrorLogger.Log("Error in PendMember", ex, true);
+            }
+
+            reFormatGrid();
         }
 
         
@@ -873,9 +933,59 @@ namespace PFGA_Membership
             this.Dispose();
         }
 
-        private void menuStrip1_ItemClicked(object sender, ToolStripItemClickedEventArgs e)
-        {
 
+        private void dgMemberList_CellValueChanged(object sender, DataGridViewCellEventArgs e)
+        {
+            // Ensure the event is for a valid row and the correct column
+            if (e.RowIndex >= 0 && e.ColumnIndex == dgMemberList.Columns["cboSection"].Index)
+            {
+                DataGridViewComboBoxCell comboCell = dgMemberList.Rows[e.RowIndex].Cells[e.ColumnIndex] as DataGridViewComboBoxCell;
+
+                if (comboCell != null && comboCell.Value != null)
+                {
+                    // Get the displayed text (e.g., Name)
+                    string selectedText = comboCell.FormattedValue.ToString();
+                    int ID = Int32.Parse(dgMemberList.Rows[e.RowIndex].Cells[dgMemberList.Columns["colID"].Index].Value.ToString());
+
+                    MembershipTableAdapters.MembersTableAdapter da = new PFGA_Membership.MembershipTableAdapters.MembersTableAdapter();
+                    Membership.MembersDataTable dt = new Membership.MembersDataTable();
+
+                    da.Fill(dt);
+                    BitField section = new BitField();
+                    section.Mask = dt.Rows.Find(ID)["SectionFlag"] == DBNull.Value ? 0UL : (ulong)(byte)dt.Rows.Find(ID)["SectionFlag"];
+                    section = cHelper.setSectionFlags(section, selectedText);
+                    dt.Rows.Find(ID)["SectionFlag"] = section.Mask;
+                    da.Update(dt);
+
+                    int rowIndex = e.RowIndex;
+                    int columnIndex = e.ColumnIndex;
+
+                    BeginInvoke(new Action(() =>
+                    {
+                        DataGridViewCell cell =
+                            dgMemberList.Rows[rowIndex].Cells[columnIndex];
+
+                        cell.Value = null;
+
+                        if (dgMemberList.EditingControl is ComboBox comboBox)
+                        {
+                            comboBox.SelectedIndex = -1;
+                            comboBox.SelectedItem = null;
+                            comboBox.Text = string.Empty;
+                        }
+                    }));
+                    MessageBox.Show("Section Updated", "Sections", MessageBoxButtons.OK);
+                }
+            }
+        }
+
+        private void dgMemberList_CurrentCellDirtyStateChanged(object sender, EventArgs e)
+        {
+            if (dgMemberList.IsCurrentCellDirty &&
+        dgMemberList.CurrentCell is DataGridViewComboBoxCell)
+            {
+                dgMemberList.CommitEdit(DataGridViewDataErrorContexts.Commit);
+            }
         }
     }
 }

@@ -42,6 +42,8 @@
             this.colID = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.btnDelete = new System.Windows.Forms.DataGridViewButtonColumn();
             this.btnWalk = new System.Windows.Forms.DataGridViewButtonColumn();
+            this.btnPend = new System.Windows.Forms.DataGridViewButtonColumn();
+            this.cboSection = new System.Windows.Forms.DataGridViewComboBoxColumn();
             this.btnEdit = new System.Windows.Forms.DataGridViewButtonColumn();
             this.chkGeneral = new System.Windows.Forms.CheckBox();
             this.chkWalk = new System.Windows.Forms.CheckBox();
@@ -104,12 +106,16 @@
             this.colID,
             this.btnDelete,
             this.btnWalk,
+            this.btnPend,
+            this.cboSection,
             this.btnEdit});
+            this.dgMemberList.EditMode = System.Windows.Forms.DataGridViewEditMode.EditOnEnter;
             this.dgMemberList.Location = new System.Drawing.Point(12, 72);
             this.dgMemberList.Name = "dgMemberList";
-            this.dgMemberList.ReadOnly = true;
-            this.dgMemberList.Size = new System.Drawing.Size(1009, 473);
+            this.dgMemberList.Size = new System.Drawing.Size(1101, 473);
             this.dgMemberList.TabIndex = 0;
+            this.dgMemberList.CellValueChanged += new System.Windows.Forms.DataGridViewCellEventHandler(this.dgMemberList_CellValueChanged);
+            this.dgMemberList.CurrentCellDirtyStateChanged += new System.EventHandler(this.dgMemberList_CurrentCellDirtyStateChanged);
             // 
             // colCard
             // 
@@ -185,6 +191,28 @@
             this.btnWalk.UseColumnTextForButtonValue = true;
             this.btnWalk.Width = 50;
             // 
+            // btnPend
+            // 
+            this.btnPend.HeaderText = "";
+            this.btnPend.Name = "btnPend";
+            this.btnPend.ReadOnly = true;
+            this.btnPend.Text = "Verified";
+            this.btnPend.UseColumnTextForButtonValue = true;
+            this.btnPend.Width = 50;
+            // 
+            // cboSection
+            // 
+            this.cboSection.DisplayStyle = System.Windows.Forms.DataGridViewComboBoxDisplayStyle.ComboBox;
+            this.cboSection.HeaderText = "";
+            this.cboSection.Items.AddRange(new object[] {
+            "Action",
+            "Archery",
+            "Handgun",
+            "Rifle",
+            "Smallbore"});
+            this.cboSection.Name = "cboSection";
+            this.cboSection.Resizable = System.Windows.Forms.DataGridViewTriState.True;
+            // 
             // btnEdit
             // 
             this.btnEdit.HeaderText = "";
@@ -254,10 +282,9 @@
             this.databaseToolStripMenuItem});
             this.menuStrip1.Location = new System.Drawing.Point(0, 0);
             this.menuStrip1.Name = "menuStrip1";
-            this.menuStrip1.Size = new System.Drawing.Size(1033, 24);
+            this.menuStrip1.Size = new System.Drawing.Size(1125, 24);
             this.menuStrip1.TabIndex = 10;
             this.menuStrip1.Text = "menuStrip1";
-            this.menuStrip1.ItemClicked += new System.Windows.Forms.ToolStripItemClickedEventHandler(this.menuStrip1_ItemClicked);
             // 
             // membersToolStripMenuItem
             // 
@@ -273,7 +300,7 @@
             // mnuaddNew
             // 
             this.mnuaddNew.Name = "mnuaddNew";
-            this.mnuaddNew.Size = new System.Drawing.Size(169, 22);
+            this.mnuaddNew.Size = new System.Drawing.Size(180, 22);
             this.mnuaddNew.Text = "&Add New";
             this.mnuaddNew.Click += new System.EventHandler(this.btnNew_Click);
             // 
@@ -283,7 +310,7 @@
             this.toFullToolStripMenuItem,
             this.toHalfYearToolStripMenuItem});
             this.pendingToolStripMenuItem.Name = "pendingToolStripMenuItem";
-            this.pendingToolStripMenuItem.Size = new System.Drawing.Size(169, 22);
+            this.pendingToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
             this.pendingToolStripMenuItem.Text = "Pending";
             // 
             // toFullToolStripMenuItem
@@ -303,14 +330,14 @@
             // halfToFullToolStripMenuItem
             // 
             this.halfToFullToolStripMenuItem.Name = "halfToFullToolStripMenuItem";
-            this.halfToFullToolStripMenuItem.Size = new System.Drawing.Size(169, 22);
+            this.halfToFullToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
             this.halfToFullToolStripMenuItem.Text = "Half to Full";
             this.halfToFullToolStripMenuItem.Click += new System.EventHandler(this.halfToFullToolStripMenuItem_Click);
             // 
             // importToolStripMenuItem
             // 
             this.importToolStripMenuItem.Name = "importToolStripMenuItem";
-            this.importToolStripMenuItem.Size = new System.Drawing.Size(169, 22);
+            this.importToolStripMenuItem.Size = new System.Drawing.Size(180, 22);
             this.importToolStripMenuItem.Text = "Import Applicants";
             this.importToolStripMenuItem.Click += new System.EventHandler(this.fetchEmailsToolStripMenuItem_Click);
             // 
@@ -478,7 +505,7 @@
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(1033, 557);
+            this.ClientSize = new System.Drawing.Size(1125, 557);
             this.ControlBox = false;
             this.Controls.Add(this.richTextBox1);
             this.Controls.Add(this.label2);
@@ -545,6 +572,7 @@
         private System.Windows.Forms.RichTextBox richTextBox1;
         private System.Windows.Forms.ToolStripMenuItem exportToAtriumToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem expiredPALToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem importToolStripMenuItem;
         private System.Windows.Forms.DataGridViewTextBoxColumn colCard;
         private System.Windows.Forms.DataGridViewTextBoxColumn colFirstName;
         private System.Windows.Forms.DataGridViewTextBoxColumn colLastName;
@@ -556,8 +584,9 @@
         private System.Windows.Forms.DataGridViewTextBoxColumn colID;
         private System.Windows.Forms.DataGridViewButtonColumn btnDelete;
         private System.Windows.Forms.DataGridViewButtonColumn btnWalk;
+        private System.Windows.Forms.DataGridViewButtonColumn btnPend;
+        private System.Windows.Forms.DataGridViewComboBoxColumn cboSection;
         private System.Windows.Forms.DataGridViewButtonColumn btnEdit;
-        private System.Windows.Forms.ToolStripMenuItem importToolStripMenuItem;
     }
 }
 

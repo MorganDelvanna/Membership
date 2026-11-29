@@ -257,6 +257,11 @@ namespace PFGA_Membership
 
         public void Save()
         {
+            Save(true);
+        }
+
+        public void Save(bool createDefaultPaidHistory)
+        {
             try
             {
 
@@ -320,7 +325,7 @@ namespace PFGA_Membership
 
                 if (ID > 0 && MasterRecord < 0)
                 {
-                    if (_paidHistory.Rows.Count == 0) { setDefaultPaid(); }
+                    if (createDefaultPaidHistory && _paidHistory.Rows.Count == 0) { setDefaultPaid(); }
                     savePaidHistory();
                     saveExtraCard(ID);
                 }

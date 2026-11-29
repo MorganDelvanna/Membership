@@ -1,5 +1,5 @@
 ## WORKSPACE EXECUTIVE SUMMARY (YAML)
-# Generated: 2026-11-11T19:10:10.3910164-05:00
+# Generated: 2026-11-27T23:11:55.4455496-05:00
 # Root: C:\Users\Curse\Documents\Visual Studio 2022\Membership
 Architecture:
   Type: Backend (C#/.NET)
@@ -28,7 +28,7 @@ Architecture:
   Symbols: [that]
   Preview: "using System; using System.Drawing; using System.IO; using System.Text; using System.Windows.Forms; using System.Windows.Forms.VisualStyles; namespace..."
 - File: frmApplicantList.cs
-  Preview: "using Microsoft.Identity.Client; using System; using System.Collections.Generic; using System.Diagnostics; using System.Globalization; using System.IO..."
+  Preview: "using Microsoft.Identity.Client; using System; using System.Collections.Generic; using System.Data; using System.Diagnostics; using System.Globalizati..."
 - File: frmApplicantList.Designer.cs
   Symbols: [frmApplicantList]
   Preview: "namespace PFGA_Membership {   partial class frmApplicantList   {     /// <summary>     /// Required designer variable.     /// </summary>     private ..."

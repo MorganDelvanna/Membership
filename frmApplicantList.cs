@@ -29,6 +29,10 @@ namespace PFGA_Membership
         private void ConfigureApplicantGrid()
         {
             dgApplicants.AutoGenerateColumns = false;
+            dgApplicants.ReadOnly = false;
+            dgApplicants.EditMode = DataGridViewEditMode.EditOnEnter;
+            AddGridCheckBoxColumn("New", "ImportAsNew", 45);
+            AddGridCheckBoxColumn("Renew/Update", "ImportAsRenewal", 75);
             AddGridColumn("Relationship", "Relationship", 105);
             AddGridColumn("First name", "FirstName", 100);
             AddGridColumn("Last name", "LastName", 100);
@@ -56,6 +60,22 @@ namespace PFGA_Membership
             AddGridColumn("Terms", "Terms", 60);
             AddGridColumn("Photo", "PhotoName", 180);
             dgApplicants.CellFormatting += dgApplicants_CellFormatting;
+            dgApplicants.CellValueChanged += dgApplicants_CellValueChanged;
+            dgApplicants.CurrentCellDirtyStateChanged += dgApplicants_CurrentCellDirtyStateChanged;
+        }
+
+        private void AddGridCheckBoxColumn(string headerText, string propertyName, int width)
+        {
+            dgApplicants.Columns.Add(new DataGridViewCheckBoxColumn
+            {
+                HeaderText = headerText,
+                DataPropertyName = propertyName,
+                Name = propertyName,
+                Width = width,
+                ReadOnly = false,
+                ThreeState = false,
+                SortMode = DataGridViewColumnSortMode.NotSortable
+            });
         }
 
         private void AddGridColumn(string headerText, string propertyName, int width)
@@ -66,6 +86,7 @@ namespace PFGA_Membership
                 DataPropertyName = propertyName,
                 Name = propertyName,
                 Width = width,
+                ReadOnly = true,
                 SortMode = DataGridViewColumnSortMode.NotSortable
             });
         }
@@ -153,7 +174,9 @@ namespace PFGA_Membership
 
                     var applicantRows = new List<ApplicantResponse>();
                     var applicantDisplayRows = new List<ApplicantDisplayRow>();
-                     decryptedApplicants.Clear();
+                    decryptedApplicants.Clear();
+                    Dictionary<string, HashSet<string>> existingMemberEmailsByName =
+                        GetExistingMemberEmailsByName();
                     foreach (var applicant in applicants)
                     {
                         var decryptedResponse = DecryptLaravelValue(applicant);
@@ -171,7 +194,11 @@ namespace PFGA_Membership
                              decryptedApplicants.Add(decryptedApplicant);
                          }
 
-                        var displayRows = CreateDisplayRows(decryptedApplicant);
+                        var duplicateStatus = decryptedApplicant != null &&
+                            String.Equals(decryptedApplicant.ApplicationType, "new", StringComparison.OrdinalIgnoreCase)
+                            ? GetDuplicateStatus(decryptedApplicant, existingMemberEmailsByName)
+                            : DuplicateStatus.None;
+                        var displayRows = CreateDisplayRows(decryptedApplicant, duplicateStatus);
                         if (displayRows.Count > 0)
                         {
                             applicantDisplayRows.AddRange(displayRows);
@@ -212,7 +239,8 @@ namespace PFGA_Membership
             }
         }
 
-        private static List<ApplicantDisplayRow> CreateDisplayRows(DecryptedApplicant applicant)
+        private static List<ApplicantDisplayRow> CreateDisplayRows(DecryptedApplicant applicant,
+            DuplicateStatus duplicateStatus)
         {
             var rows = new List<ApplicantDisplayRow>();
             if (applicant == null)
@@ -223,7 +251,13 @@ namespace PFGA_Membership
             rows.Add(new ApplicantDisplayRow
             {
                 Relationship = "Applicant",
+                ResponseId = applicant.ResponseId,
                 ApplicationType = applicant.ApplicationType,
+                ImportAsNew = duplicateStatus != DuplicateStatus.ExactMatch &&
+                    String.Equals(applicant.ApplicationType, "new", StringComparison.OrdinalIgnoreCase),
+                ImportAsRenewal = duplicateStatus == DuplicateStatus.ExactMatch ||
+                    String.Equals(applicant.ApplicationType, "renew", StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(applicant.ApplicationType, "update", StringComparison.OrdinalIgnoreCase),
                 MembershipFee = applicant.MembershipFee,
                 FirstName = applicant.FirstName,
                 LastName = applicant.LastName,
@@ -247,7 +281,8 @@ namespace PFGA_Membership
                 Extra = applicant.Extra.HasValue ? applicant.Extra.Value.ToString() : String.Empty,
                 FamilyCount = applicant.FamilyCount.HasValue ? applicant.FamilyCount.Value.ToString() : String.Empty,
                 Terms = applicant.Terms.HasValue ? applicant.Terms.Value.ToString() : String.Empty,
-                PhotoName = applicant.Photo == null ? String.Empty : applicant.Photo.Name
+                PhotoName = applicant.Photo == null ? String.Empty : applicant.Photo.Name,
+                DuplicateStatus = duplicateStatus
             });
 
             if (applicant.Family != null)
@@ -437,6 +472,33 @@ namespace PFGA_Membership
             return null;
         }
 
+        private static clsMembership FindMemberForApplicant(DecryptedApplicant applicant)
+        {
+            if (applicant != null && !String.IsNullOrWhiteSpace(applicant.FirstName) &&
+                !String.IsNullOrWhiteSpace(applicant.LastName) && !String.IsNullOrWhiteSpace(applicant.Email))
+            {
+                MembershipTableAdapters.MembersTableAdapter adapter =
+                    new MembershipTableAdapters.MembersTableAdapter();
+                Membership.MembersDataTable members = new Membership.MembersDataTable();
+                adapter.Fill(members);
+
+                string firstName = NormalizeMatchValue(applicant.FirstName);
+                string lastName = NormalizeMatchValue(applicant.LastName);
+                string email = NormalizeMatchValue(applicant.Email);
+                foreach (Membership.MembersRow row in members.Rows)
+                {
+                    if (String.Equals(NormalizeMatchValue(row.First_Name), firstName, StringComparison.OrdinalIgnoreCase) &&
+                        String.Equals(NormalizeMatchValue(row.Last_Name), lastName, StringComparison.OrdinalIgnoreCase) &&
+                        String.Equals(NormalizeMatchValue(row.Email_Address), email, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return new clsMembership(row.ID, -1);
+                    }
+                }
+            }
+
+            return FindMemberByCard(applicant == null ? null : applicant.PfgaNumber);
+        }
+
         private static List<CheckupCard> GetCurrentYearCards()
         {
             DateTime today = DateTime.Today;
@@ -493,6 +555,82 @@ namespace PFGA_Membership
             return memberKeys;
         }
 
+        private static Dictionary<string, HashSet<string>> GetExistingMemberEmailsByName()
+        {
+            Dictionary<string, HashSet<string>> memberEmailsByName =
+                new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            MembershipTableAdapters.MembersTableAdapter adapter =
+                new MembershipTableAdapters.MembersTableAdapter();
+            Membership.MembersDataTable members = new Membership.MembersDataTable();
+            adapter.Fill(members);
+
+            foreach (Membership.MembersRow row in members.Rows)
+            {
+                string nameKey = GetNameKey(row.IsFirst_NameNull() ? String.Empty : row.First_Name,
+                    row.IsLast_NameNull() ? String.Empty : row.Last_Name);
+                if (String.IsNullOrEmpty(nameKey))
+                {
+                    continue;
+                }
+
+                HashSet<string> emails;
+                if (!memberEmailsByName.TryGetValue(nameKey, out emails))
+                {
+                    emails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    memberEmailsByName.Add(nameKey, emails);
+                }
+
+                emails.Add(NormalizeMatchValue(row.IsEmail_AddressNull() ? String.Empty : row.Email_Address));
+            }
+
+            return memberEmailsByName;
+        }
+
+        private static DuplicateStatus GetDuplicateStatus(DecryptedApplicant applicant,
+            Dictionary<string, HashSet<string>> existingMemberEmailsByName)
+        {
+            if (applicant == null)
+            {
+                return DuplicateStatus.None;
+            }
+
+            if (String.IsNullOrWhiteSpace(applicant.Email))
+            {
+                return DuplicateStatus.None;
+            }
+
+            string nameKey = GetNameKey(applicant.FirstName, applicant.LastName);
+            if (String.IsNullOrEmpty(nameKey))
+            {
+                return DuplicateStatus.None;
+            }
+
+            HashSet<string> existingEmails;
+            if (!existingMemberEmailsByName.TryGetValue(nameKey, out existingEmails))
+            {
+                return DuplicateStatus.None;
+            }
+
+            return existingEmails.Contains(NormalizeMatchValue(applicant.Email))
+                ? DuplicateStatus.ExactMatch
+                : DuplicateStatus.NameMatch;
+        }
+
+        private static string GetNameKey(string firstName, string lastName)
+        {
+            if (String.IsNullOrWhiteSpace(firstName) || String.IsNullOrWhiteSpace(lastName))
+            {
+                return String.Empty;
+            }
+
+            return String.Join("\u001f", NormalizeMatchValue(firstName), NormalizeMatchValue(lastName));
+        }
+
+        private static string NormalizeMatchValue(string value)
+        {
+            return String.IsNullOrWhiteSpace(value) ? String.Empty : value.Trim();
+        }
+
         private static string GetMemberKey(string firstName, string lastName, string email)
         {
             if (String.IsNullOrWhiteSpace(firstName) || String.IsNullOrWhiteSpace(lastName) ||
@@ -525,8 +663,11 @@ namespace PFGA_Membership
             if (!preserveExisting || !String.IsNullOrWhiteSpace(applicant.Email)) member.Email = applicant.Email;
             if (!preserveExisting || !String.IsNullOrWhiteSpace(applicant.PalNumber)) member.Pal = ParsePal(applicant.PalNumber);
             if (!preserveExisting || !String.IsNullOrWhiteSpace(applicant.PalExpiry)) member.PalExpDate = ParseDate(applicant.PalExpiry);
-            member.MemberTypeID = pendingMembershipTypeId;
-            member.MembershipType = "Pending";
+            if (!preserveExisting)
+            {
+                member.MemberTypeID = pendingMembershipTypeId;
+                member.MembershipType = "Pending";
+            }
             member.JoinedDate = DateTime.Today;
             if (!preserveExisting || applicant.Disciplines != null) member.SectionFlag = GetSectionFlag(applicant.Disciplines);
             if (!preserveExisting || applicant.Courses != null || applicant.Clubs != null)
@@ -569,7 +710,7 @@ namespace PFGA_Membership
         }
 
         private static int SaveFamilyMembers(DecryptedApplicant applicant, int parentId,
-            int pendingMembershipTypeId, ref int nextCard)
+            int pendingMembershipTypeId, ref int nextCard, bool addPaidHistory)
         {
             if (applicant.Family == null)
             {
@@ -591,7 +732,7 @@ namespace PFGA_Membership
 
                 clsMembership member = CreateFamilyMember(familyMember, pendingMembershipTypeId, nextCard++);
                 member.MasterRecord = parentId;
-                member.Save();
+                member.Save(false);
                 if (member.ID <= 0)
                 {
                     WriteDiagnostic(String.Format("Family member {0} {1} could not be saved.",
@@ -599,7 +740,10 @@ namespace PFGA_Membership
                     continue;
                 }
 
-                InsertPaidRecord(member.ID);
+                if (addPaidHistory)
+                {
+                    InsertPaidRecord(member.ID);
+                }
                 DebugMember("Family member", member);
                 DebugPaidRecord(member.ID);
                 savedCount++;
@@ -630,8 +774,11 @@ namespace PFGA_Membership
 
         private sealed class ApplicantDisplayRow
         {
+            public int ResponseId { get; set; }
             public string Relationship { get; set; }
             public string ApplicationType { get; set; }
+            public bool ImportAsNew { get; set; }
+            public bool ImportAsRenewal { get; set; }
             public string MembershipFee { get; set; }
             public string FirstName { get; set; }
             public string LastName { get; set; }
@@ -657,6 +804,22 @@ namespace PFGA_Membership
             public string Terms { get; set; }
             public string PhotoName { get; set; }
             public bool IsFamilyMember { get; set; }
+            public DuplicateStatus DuplicateStatus { get; set; }
+        }
+
+        private enum DuplicateStatus
+        {
+            None,
+            NameMatch,
+            ExactMatch
+        }
+
+        private enum ImportAction
+        {
+            None,
+            New,
+            Renewal,
+            Update
         }
 
         private static string DecryptLaravelValue(string encryptedValue)
@@ -1222,7 +1385,91 @@ namespace PFGA_Membership
 
         private void dgApplicants_CellContentClick(object sender, DataGridViewCellEventArgs e)
         {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0)
+            {
+                return;
+            }
 
+            string columnName = dgApplicants.Columns[e.ColumnIndex].Name;
+            if (columnName != "ImportAsNew" && columnName != "ImportAsRenewal")
+            {
+                return;
+            }
+
+            var row = dgApplicants.Rows[e.RowIndex].DataBoundItem as ApplicantDisplayRow;
+            if (row == null || row.IsFamilyMember)
+            {
+                return;
+            }
+
+            bool checkedValue = !Convert.ToBoolean(dgApplicants.Rows[e.RowIndex].Cells[e.ColumnIndex].Value);
+            row.ImportAsNew = columnName == "ImportAsNew" && checkedValue;
+            row.ImportAsRenewal = columnName == "ImportAsRenewal" && checkedValue;
+
+            dgApplicants.Rows[e.RowIndex].Cells["ImportAsNew"].Value = row.ImportAsNew;
+            dgApplicants.Rows[e.RowIndex].Cells["ImportAsRenewal"].Value = row.ImportAsRenewal;
+            dgApplicants.InvalidateRow(e.RowIndex);
+        }
+
+        private void dgApplicants_CurrentCellDirtyStateChanged(object sender, EventArgs e)
+        {
+            if (dgApplicants.IsCurrentCellDirty &&
+                dgApplicants.CurrentCell is DataGridViewCheckBoxCell)
+            {
+                dgApplicants.CommitEdit(DataGridViewDataErrorContexts.Commit);
+            }
+        }
+
+        private void dgApplicants_CellValueChanged(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0)
+            {
+                return;
+            }
+
+            var row = dgApplicants.Rows[e.RowIndex].DataBoundItem as ApplicantDisplayRow;
+            if (row == null || row.IsFamilyMember)
+            {
+                return;
+            }
+
+            string columnName = dgApplicants.Columns[e.ColumnIndex].Name;
+            if (columnName == "ImportAsNew" && row.ImportAsNew)
+            {
+                row.ImportAsRenewal = false;
+            }
+            else if (columnName == "ImportAsRenewal" && row.ImportAsRenewal)
+            {
+                row.ImportAsNew = false;
+            }
+
+            dgApplicants.InvalidateRow(e.RowIndex);
+        }
+
+        private ImportAction GetImportAction(int responseId, string applicationType)
+        {
+            foreach (DataGridViewRow gridRow in dgApplicants.Rows)
+            {
+                var row = gridRow.DataBoundItem as ApplicantDisplayRow;
+                if (row != null && !row.IsFamilyMember && row.ResponseId == responseId)
+                {
+                    if (row.ImportAsNew)
+                    {
+                        return ImportAction.New;
+                    }
+
+                    if (row.ImportAsRenewal)
+                    {
+                        return String.Equals(applicationType, "update", StringComparison.OrdinalIgnoreCase)
+                            ? ImportAction.Update
+                            : ImportAction.Renewal;
+                    }
+
+                    return ImportAction.None;
+                }
+            }
+
+            return ImportAction.None;
         }
 
         private void dgApplicants_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
@@ -1232,14 +1479,34 @@ namespace PFGA_Membership
                 return;
             }
 
-            var row = dgApplicants.Rows[e.RowIndex].DataBoundItem as ApplicantDisplayRow;
-            if (row == null || !row.IsFamilyMember)
+            DataGridViewRow gridRow = dgApplicants.Rows[e.RowIndex];
+            gridRow.DefaultCellStyle.BackColor = System.Drawing.Color.White;
+            gridRow.DefaultCellStyle.ForeColor = System.Drawing.Color.Black;
+
+            var row = gridRow.DataBoundItem as ApplicantDisplayRow;
+            if (row == null)
             {
                 return;
             }
 
-            dgApplicants.Rows[e.RowIndex].DefaultCellStyle.BackColor = System.Drawing.Color.FromArgb(245, 245, 245);
-            dgApplicants.Rows[e.RowIndex].DefaultCellStyle.ForeColor = System.Drawing.Color.DimGray;
+            if (row.IsFamilyMember)
+            {
+                gridRow.ReadOnly = true;
+                gridRow.DefaultCellStyle.BackColor = System.Drawing.Color.FromArgb(245, 245, 245);
+                gridRow.DefaultCellStyle.ForeColor = System.Drawing.Color.DimGray;
+            }
+            else
+            {
+                gridRow.ReadOnly = false;
+            }
+            if (!row.IsFamilyMember && row.DuplicateStatus == DuplicateStatus.ExactMatch)
+            {
+                gridRow.DefaultCellStyle.BackColor = System.Drawing.Color.Red;
+            }
+            else if (!row.IsFamilyMember && row.DuplicateStatus == DuplicateStatus.NameMatch)
+            {
+                gridRow.DefaultCellStyle.BackColor = System.Drawing.Color.Yellow;
+            }
         }
 
         private void btnClose_Click(object sender, EventArgs e)
@@ -1260,6 +1527,7 @@ namespace PFGA_Membership
 
         private async void btnImport_Click(object sender, EventArgs e)
         {
+            dgApplicants.EndEdit();
             btnImport.Enabled = false;
             prgImport.Visible = true;
             prgImport.Minimum = 0;
@@ -1272,26 +1540,25 @@ namespace PFGA_Membership
                 int importedCount = 0;
                 int nextCard = -1;
                 List<int> savedApplicantIds = new List<int>();
-                HashSet<string> existingMemberKeys = GetExistingMemberKeys();
 
                 for (int applicantIndex = 0; applicantIndex < decryptedApplicants.Count; applicantIndex++)
                 {
                     var applicant = decryptedApplicants[applicantIndex];
+                    ImportAction importAction = GetImportAction(applicant.ResponseId, applicant.ApplicationType);
                     prgImport.Value = applicantIndex + 1;
                     lblStatus.Text = String.Format("Importing applicant {0} of {1}...",
                         applicantIndex + 1, decryptedApplicants.Count);
                     Refresh();
 
-                    if (String.Equals(applicant.ApplicationType, "new", StringComparison.OrdinalIgnoreCase))
+                    if (importAction == ImportAction.None)
                     {
-                        string memberKey = GetMemberKey(applicant.FirstName, applicant.LastName, applicant.Email);
-                        if (!String.IsNullOrEmpty(memberKey) && existingMemberKeys.Contains(memberKey))
-                        {
-                            WriteDiagnostic(String.Format("Applicant {0} {1} was not imported because the member already exists.",
-                                applicant.FirstName, applicant.LastName));
-                            continue;
-                        }
+                        WriteDiagnostic(String.Format("Applicant {0} {1} was not imported because no import action was selected.",
+                            applicant.FirstName, applicant.LastName));
+                        continue;
+                    }
 
+                    if (importAction == ImportAction.New)
+                    {
                         if (nextCard < 0)
                         {
                             nextCard = new clsMembership(-1, -1).Card;
@@ -1307,33 +1574,49 @@ namespace PFGA_Membership
                         }
 
                         savedApplicantIds.Add(applicant.ResponseId);
-                        if (!String.IsNullOrEmpty(memberKey))
-                        {
-                            existingMemberKeys.Add(memberKey);
-                        }
                         DebugMember("Applicant", parent);
                         DebugPaidRecord(parent.ID);
                         importedCount++;
 
                         importedCount += SaveFamilyMembers(applicant, parent.ID,
-                            pendingMembershipTypeId, ref nextCard);
+                            pendingMembershipTypeId, ref nextCard, true);
                     }
-                    else if (String.Equals(applicant.ApplicationType, "renew", StringComparison.OrdinalIgnoreCase) ||
-                             String.Equals(applicant.ApplicationType, "update", StringComparison.OrdinalIgnoreCase))
+                    else if (importAction == ImportAction.Renewal)
                     {
-                        clsMembership member = FindMemberByCard(applicant.PfgaNumber);
+                        clsMembership member = FindMemberForApplicant(applicant);
                         if (member == null)
                         {
-                            WriteDiagnostic(String.Format("{0}: no member found for PFGA number {1}.",
-                                applicant.ApplicationType, applicant.PfgaNumber));
+                            WriteDiagnostic(String.Format("Renew/update: no member found for PFGA number {0}.",
+                                applicant.PfgaNumber));
                             continue;
                         }
 
                         ApplyApplicant(member, applicant, pendingMembershipTypeId, true);
-                        DebugMember(applicant.ApplicationType, member);
+                        AddPaidHistoryRecord(member);
+                        member.Save();
+                        DebugMember("Renew/update", member);
                         DebugPaidRecord(member.ID);
                         importedCount += SaveFamilyMembers(applicant, member.ID,
-                            pendingMembershipTypeId, ref nextCard);
+                            pendingMembershipTypeId, ref nextCard, true);
+                        savedApplicantIds.Add(applicant.ResponseId);
+                        importedCount++;
+                    }
+                    else if (importAction == ImportAction.Update)
+                    {
+                        clsMembership member = FindMemberForApplicant(applicant);
+                        if (member == null)
+                        {
+                            WriteDiagnostic(String.Format("Update: no member found for PFGA number {0}.",
+                                applicant.PfgaNumber));
+                            continue;
+                        }
+
+                        ApplyApplicant(member, applicant, pendingMembershipTypeId, true);
+                        member.Save();
+                        DebugMember("Update", member);
+                        DebugPaidRecord(member.ID);
+                        importedCount += SaveFamilyMembers(applicant, member.ID,
+                            pendingMembershipTypeId, ref nextCard, false);
                         savedApplicantIds.Add(applicant.ResponseId);
                         importedCount++;
                     }
@@ -1435,6 +1718,17 @@ namespace PFGA_Membership
             int yearPaid;
             string membershipYear;
             GetPaidValues(DateTime.Today, out yearPaid, out membershipYear);
+
+            foreach (DataRow existingRow in member.PaidHistory.Rows)
+            {
+                if (!existingRow.IsNull("YearPaid") &&
+                    Convert.ToInt32(existingRow["YearPaid"], CultureInfo.InvariantCulture) == yearPaid &&
+                    (!existingRow.Table.Columns.Contains("Deleted") || existingRow.IsNull("Deleted") ||
+                        !Convert.ToBoolean(existingRow["Deleted"], CultureInfo.InvariantCulture)))
+                {
+                    return;
+                }
+            }
 
             DataRow row = member.PaidHistory.NewRow();
             row["YearPaid"] = yearPaid;

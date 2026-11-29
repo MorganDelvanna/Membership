@@ -152,5 +152,34 @@ namespace PFGA_Membership
 
             return retVal.ToString();
         }
+
+        public BitField setSectionFlags(BitField section, string sectionLabels)
+        {
+            if (sectionLabels.Contains("Archery"))
+            {
+                section.SetOn(BitField.Flag.f1);
+            }
+            if (sectionLabels.Contains("Handgun"))
+            {
+                section.SetOn(BitField.Flag.f2);
+            }
+            if (sectionLabels.Contains("Smallbore"))
+            {
+                section.SetOn(BitField.Flag.f3);
+            }
+            if (sectionLabels.Contains("SCA"))
+            {
+                section.SetOn(BitField.Flag.f4);
+            }
+            if (sectionLabels.Contains("Rifle"))
+            {
+                section.SetOn(BitField.Flag.f5);
+            }
+            if (sectionLabels.Contains("Action"))
+            {
+                section.SetOn(BitField.Flag.f6);
+            }
+            return section;
+        }
     }
 }
